@@ -30,6 +30,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 export type ApiErrorCode =
   | "SERVER_NOT_CONFIGURED"
   | "TIMEOUT"
+  | "REQUEST_CANCELED"
   | "CLEARTEXT_BLOCKED"
   | "NETWORK_UNREACHABLE"
   | "MULTIPART_ENCODING_ERROR"
@@ -74,6 +75,29 @@ interface ErrorEnvelopeShape {
     details?: unknown;
   };
   detail?: string;
+}
+
+function isCanceledMessage(detail: string): boolean {
+  const lower = detail.toLowerCase();
+  return (
+    lower.includes("fetch request has been canceled") ||
+    lower.includes("operation was aborted") ||
+    lower.includes("request canceled") ||
+    lower.includes("aborterror")
+  );
+}
+
+function logApiEvent(
+  level: "info" | "warn",
+  event: string,
+  meta: Record<string, string | number | boolean | undefined>
+): void {
+  const payload = { event, ...meta };
+  if (level === "warn") {
+    console.warn(`[WardrobeAPI] ${event}`, payload);
+  } else {
+    console.log(`[WardrobeAPI] ${event}`, payload);
+  }
 }
 
 function isCleartextBlockedMessage(detail: string): boolean {
@@ -139,8 +163,25 @@ export class WardrobeApiClient {
     const base = this.assertConfigured();
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
     const url = `${base}${API_V1}${normalizedPath}`;
+    const method = (init.method ?? "GET").toUpperCase();
+    const startMs = Date.now();
+
+    // Fresh AbortController per request (never reused across calls).
+    // Track didTimeout explicitly because Expo SDK 58's WinterCG fetch wraps aborts as
+    // `Error: fetch failed: Fetch request has been canceled` rather than `AbortError`.
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    let didTimeout = false;
+    const timeoutId = setTimeout(() => {
+      didTimeout = true;
+      logApiEvent("warn", "request_timeout_abort", {
+        method,
+        url,
+        timeoutMs,
+      });
+      controller.abort();
+    }, timeoutMs);
+
+    logApiEvent("info", "request_start", { method, url, timeoutMs });
 
     try {
       const response = await fetch(url, {
@@ -153,6 +194,14 @@ export class WardrobeApiClient {
             : {}),
           ...(init.headers ?? {}),
         },
+      });
+
+      const durationMs = Date.now() - startMs;
+      logApiEvent("info", "request_response", {
+        method,
+        url,
+        status: response.status,
+        durationMs,
       });
 
       if (response.status === 204) {
@@ -231,26 +280,66 @@ export class WardrobeApiClient {
 
       return parsed as T;
     } catch (error) {
+      const durationMs = Date.now() - startMs;
       if (error instanceof ApiClientError) {
+        logApiEvent("warn", "request_http_error", {
+          method,
+          url,
+          code: error.code,
+          status: error.status,
+          durationMs,
+        });
         throw error;
       }
       const rawDetail =
         error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
-      if (error instanceof Error && error.name === "AbortError") {
+      if (didTimeout || (error instanceof Error && error.name === "AbortError")) {
+        logApiEvent("warn", "request_timeout", {
+          method,
+          url,
+          durationMs,
+          timeoutMs,
+          rawDetail,
+        });
         throw new ApiClientError(
           `Request timed out after ${Math.round(timeoutMs / 1000)}s calling ${url}.`,
           { code: "TIMEOUT", isNetworkError: true, url, rawDetail }
         );
       }
 
+      if (isCanceledMessage(rawDetail)) {
+        logApiEvent("warn", "request_canceled", {
+          method,
+          url,
+          durationMs,
+          rawDetail,
+        });
+        throw new ApiClientError(
+          `Request to ${url} was canceled before completing.`,
+          { code: "REQUEST_CANCELED", isNetworkError: true, url, rawDetail }
+        );
+      }
+
       if (isCleartextBlockedMessage(rawDetail)) {
+        logApiEvent("warn", "request_cleartext_blocked", {
+          method,
+          url,
+          durationMs,
+          rawDetail,
+        });
         throw new ApiClientError(
           `Android blocked plain HTTP traffic to ${url}. Use a development build with cleartext enabled for local LAN or Expo Go.`,
           { code: "CLEARTEXT_BLOCKED", isNetworkError: true, url, rawDetail }
         );
       }
 
+      logApiEvent("warn", "request_network_error", {
+        method,
+        url,
+        durationMs,
+        rawDetail,
+      });
       throw new ApiClientError(
         `Network error calling ${url}. Detail: ${rawDetail}`,
         { code: "NETWORK_UNREACHABLE", isNetworkError: true, url, rawDetail }
@@ -420,11 +509,15 @@ export class WardrobeApiClient {
     method: "POST" | "PUT",
     path: string,
     formData: FormData,
-    timeoutMs: number = 30_000
+    timeoutMs: number = 30_000,
+    onProgress?: (percent: number) => void
   ): Promise<T> {
     const base = this.assertConfigured();
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
     const url = `${base}${API_V1}${normalizedPath}`;
+    const startMs = Date.now();
+
+    logApiEvent("info", "upload_start", { method, url, timeoutMs });
 
     return new Promise<T>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -433,7 +526,22 @@ export class WardrobeApiClient {
       // Do NOT set Content-Type manually so XMLHttpRequest generates the multipart boundary.
       xhr.setRequestHeader("Accept", "application/json");
 
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          const percent = Math.round((event.loaded / event.total) * 100);
+          logApiEvent("info", "upload_progress", { method, url, percent });
+          onProgress?.(percent);
+        }
+      };
+
       xhr.onload = () => {
+        const durationMs = Date.now() - startMs;
+        logApiEvent("info", "upload_response", {
+          method,
+          url,
+          status: xhr.status,
+          durationMs,
+        });
         const rawText = typeof xhr.responseText === "string" ? xhr.responseText : "";
         let parsed: unknown = null;
         let parseFailed = false;
@@ -505,6 +613,8 @@ export class WardrobeApiClient {
       };
 
       xhr.ontimeout = () => {
+        const durationMs = Date.now() - startMs;
+        logApiEvent("warn", "upload_timeout", { method, url, durationMs, timeoutMs });
         reject(
           new ApiClientError(
             `Image upload timed out after ${Math.round(timeoutMs / 1000)}s calling ${url}.`,
@@ -513,7 +623,21 @@ export class WardrobeApiClient {
         );
       };
 
+      xhr.onabort = () => {
+        const durationMs = Date.now() - startMs;
+        logApiEvent("warn", "upload_canceled", { method, url, durationMs });
+        reject(
+          new ApiClientError(`Image upload to ${url} was canceled.`, {
+            code: "REQUEST_CANCELED",
+            isNetworkError: true,
+            url,
+          })
+        );
+      };
+
       xhr.onerror = () => {
+        const durationMs = Date.now() - startMs;
+        logApiEvent("warn", "upload_network_error", { method, url, durationMs });
         reject(
           new ApiClientError(
             `Network error uploading image to ${url}. Confirm the laptop backend is running and reachable on Wi-Fi.`,
@@ -545,7 +669,11 @@ export class WardrobeApiClient {
   async uploadClothingImage(
     itemId: string,
     asset: { uri: string; fileName?: string | null; mimeType?: string | null },
-    options: { imageType?: ImageType; isPrimary?: boolean } = {}
+    options: {
+      imageType?: ImageType;
+      isPrimary?: boolean;
+      onProgress?: (percent: number) => void;
+    } = {}
   ): Promise<ClothingImage> {
     const formData = new FormData();
     const file = this.normalizeImageAsset(asset);
@@ -559,7 +687,9 @@ export class WardrobeApiClient {
     return this.uploadMultipart<ClothingImage>(
       "POST",
       `/clothing/${encodeURIComponent(itemId)}/images`,
-      formData
+      formData,
+      30_000,
+      options.onProgress
     );
   }
 
