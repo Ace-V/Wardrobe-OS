@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "WardrobeOS",
+    "slug": "wardrobeos-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "NSCameraUsageDescription": "WardrobeOS uses the camera to photograph clothing items for your local catalogue.",
+        "NSPhotoLibraryUsageDescription": "WardrobeOS accesses your photo library so you can upload existing clothing photographs."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FAFAF8",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow WardrobeOS to use your camera to photograph clothing items.",
+          "photosPermission": "Allow WardrobeOS to access your photos to upload clothing images."
+        }
+      ]
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
