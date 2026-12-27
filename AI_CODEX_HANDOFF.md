@@ -15,7 +15,7 @@ The existing clothing, image, category, and wardrobe-item services remain the so
 ## Test on the Ollama PC
 
 ```bash
-ollama pull qwen3-vl:2b
+ollama pull qwen2.5vl:3b
 ollama serve
 ```
 
@@ -25,7 +25,9 @@ If the backend runs on another machine, set this in `backend/.env` using the Oll
 WARDROBEOS_AI_ENABLED=true
 WARDROBEOS_AI_PROVIDER=ollama
 WARDROBEOS_OLLAMA_BASE_URL=http://<OLLAMA_PC_LAN_IP>:11434
-WARDROBEOS_OLLAMA_VISION_MODEL=qwen3-vl:2b
+WARDROBEOS_OLLAMA_VISION_MODEL=qwen2.5vl:3b
+# Alternative thinking model (slower on CPU): qwen3-vl:4b
+# WARDROBEOS_OLLAMA_THINK=false
 ```
 
 Keep port `11434` private; use a LAN or VPN such as Tailscale and never expose it directly to the internet.

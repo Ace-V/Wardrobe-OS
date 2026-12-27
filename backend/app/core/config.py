@@ -56,8 +56,9 @@ class Settings(BaseSettings):
     ai_enabled: bool = True
     ai_provider: Literal["ollama", "disabled"] = "ollama"
     ollama_base_url: str = "http://localhost:11434"
-    ollama_vision_model: str = "qwen3-vl:4b"
+    ollama_vision_model: str = "qwen2.5vl:3b"
     ollama_text_model: str = "qwen3:8b"
+    ollama_think: bool | None = None
     ai_request_timeout_seconds: int = Field(default=120, ge=5, le=900)
     ai_worker_poll_seconds: float = Field(default=1.0, ge=0.1, le=60.0)
     ai_worker_max_attempts: int = Field(default=3, ge=1, le=10)

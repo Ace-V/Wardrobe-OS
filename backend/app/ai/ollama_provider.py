@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from pathlib import Path
 
 import httpx
@@ -13,12 +14,75 @@ from app.ai.prompts import CLOTHING_ANALYSIS_SCHEMA_HINT, CLOTHING_ANALYSIS_SYST
 from app.ai.schemas import ClothingAnalysis, EventAnalysis
 from app.core.config import Settings
 
+logger = logging.getLogger(__name__)
+
+
+_NULL_SENTINELS = frozenset({"", "null", "none", "n/a", "na", "unknown"})
+_NULLABLE_STRING_FIELDS = (
+    "description",
+    "subcategory",
+    "brand",
+    "primary_color",
+    "secondary_color",
+    "pattern",
+    "fabric",
+    "fit",
+    "gender",
+    "clothing_role",
+    "layer_role",
+)
+_TAG_LIST_FIELDS = ("style_tags", "weather_tags", "season_tags", "occasion_tags")
+
+
+def _normalize_clothing_payload(raw: dict) -> dict:
+    """Clean common LLM string artifacts (e.g. literal 'null', duplicate tags)."""
+    cleaned = dict(raw)
+    for field in _NULLABLE_STRING_FIELDS:
+        val = cleaned.get(field)
+        if isinstance(val, str) and val.strip().lower() in _NULL_SENTINELS:
+            cleaned[field] = None
+    for field in _TAG_LIST_FIELDS:
+        val = cleaned.get(field)
+        if isinstance(val, list):
+            seen: set[str] = set()
+            deduped: list[str] = []
+            for entry in val:
+                if not isinstance(entry, str):
+                    continue
+                norm = entry.strip()
+                key = norm.lower()
+                if norm and key not in _NULL_SENTINELS and key not in seen:
+                    seen.add(key)
+                    deduped.append(norm)
+            cleaned[field] = deduped
+    return cleaned
+
+
+def _format_httpx_error(exc: Exception, *, model: str, timeout: int) -> str:
+    """Build a clear, non-sensitive error message for Ollama transport/HTTP errors."""
+    exc_name = type(exc).__name__
+    if isinstance(exc, httpx.ReadTimeout):
+        return (
+            f"{exc_name}: Ollama model '{model}' did not respond within {timeout}s."
+        )
+    if isinstance(exc, httpx.TimeoutException):
+        return f"{exc_name}: Ollama request to model '{model}' timed out ({timeout}s)."
+    if isinstance(exc, httpx.HTTPStatusError):
+        return (
+            f"{exc_name}: Ollama returned HTTP {exc.response.status_code} for model '{model}'."
+        )
+    detail = str(exc).strip()
+    if detail:
+        return f"{exc_name}: {detail}"
+    return f"{exc_name} while calling Ollama model '{model}'."
+
 
 class OllamaProvider:
     def __init__(self, settings: Settings) -> None:
         self._base_url = settings.ollama_base_url.rstrip("/")
         self._vision_model = settings.ollama_vision_model
         self._text_model = settings.ollama_text_model
+        self._think = settings.ollama_think
         self._timeout = settings.ai_request_timeout_seconds
 
     async def _chat(
@@ -29,7 +93,7 @@ class OllamaProvider:
         prompt: str,
         images: list[str] | None = None,
     ) -> dict:
-        payload = {
+        payload: dict = {
             "model": model,
             "stream": False,
             "format": "json",
@@ -38,21 +102,38 @@ class OllamaProvider:
                 {"role": "user", "content": prompt, **({"images": images} if images else {})},
             ],
         }
+        if self._think is not None:
+            payload["think"] = self._think
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
                 response = await client.post(f"{self._base_url}/api/chat", json=payload)
                 response.raise_for_status()
                 body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise AIProviderError(f"Ollama request failed: {exc}") from exc
+            message = _format_httpx_error(exc, model=model, timeout=self._timeout)
+            logger.warning(
+                "Ollama request failed",
+                extra={"model": model, "think": self._think, "error_type": type(exc).__name__},
+            )
+            raise AIProviderError(f"Ollama request failed ({message})") from exc
 
         content = body.get("message", {}).get("content")
         if not isinstance(content, str) or not content.strip():
-            raise AIProviderError("Ollama returned no message content.")
+            logger.warning(
+                "Ollama returned empty message content",
+                extra={"model": model, "think": self._think},
+            )
+            raise AIProviderError(f"Ollama returned no message content for model '{model}'.")
         try:
             parsed = json.loads(content)
         except json.JSONDecodeError as exc:
-            raise AIProviderError("Ollama returned invalid JSON.") from exc
+            logger.warning(
+                "Ollama returned invalid JSON",
+                extra={"model": model, "error_type": type(exc).__name__},
+            )
+            raise AIProviderError(
+                f"Ollama returned invalid JSON ({type(exc).__name__}: {exc.msg})."
+            ) from exc
         if not isinstance(parsed, dict):
             raise AIProviderError("Ollama JSON result must be an object.")
         return parsed
@@ -61,7 +142,9 @@ class OllamaProvider:
         try:
             image_b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
         except OSError as exc:
-            raise AIProviderError(f"Could not read source image: {exc}") from exc
+            raise AIProviderError(
+                f"Could not read source image ({type(exc).__name__}: {exc})."
+            ) from exc
 
         prompt = (
             "Analyze this single clothing item photo. Fill the schema as accurately as possible.\n"
@@ -75,10 +158,14 @@ class OllamaProvider:
             images=[image_b64],
         )
         try:
-            return ClothingAnalysis.model_validate(result)
+            return ClothingAnalysis.model_validate(_normalize_clothing_payload(result))
         except Exception as exc:
+            logger.warning(
+                "Ollama clothing analysis schema validation failed",
+                extra={"model": self._vision_model, "error_type": type(exc).__name__},
+            )
             raise AIProviderError(
-                f"Ollama result failed clothing schema validation: {exc}"
+                f"Ollama result failed clothing schema validation ({type(exc).__name__}: {exc})"
             ) from exc
 
     async def parse_event_request(self, text: str) -> EventAnalysis:
@@ -94,4 +181,10 @@ class OllamaProvider:
         try:
             return EventAnalysis.model_validate(result)
         except Exception as exc:
-            raise AIProviderError(f"Ollama result failed event schema validation: {exc}") from exc
+            logger.warning(
+                "Ollama event analysis schema validation failed",
+                extra={"model": self._text_model, "error_type": type(exc).__name__},
+            )
+            raise AIProviderError(
+                f"Ollama result failed event schema validation ({type(exc).__name__}: {exc})"
+            ) from exc
