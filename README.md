@@ -117,6 +117,41 @@ poetry run ruff check app tests alembic/env.py
 poetry run python -m app.services.storage_integrity
 ```
 
+### 6. Run the local AI worker (V1)
+
+Install Ollama separately and pull the configured models, for example:
+
+```powershell
+ollama pull qwen3-vl:4b
+ollama pull qwen3:8b
+```
+
+Run database migrations before starting the services:
+
+```powershell
+cd backend
+poetry run alembic upgrade head
+```
+
+Use two terminals after Ollama is running:
+
+```powershell
+# Terminal 1: API
+poetry run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+# Terminal 2: durable AI worker
+poetry run python -m app.jobs.worker
+```
+
+The V1 AI flow is:
+
+1. `POST /api/v1/ai/clothing-analysis` uploads a photo and creates a durable job.
+2. The worker sends the photo to Ollama and validates the structured JSON result.
+3. `GET /api/v1/ai/jobs/{job_id}` returns queued, running, succeeded, or failed status.
+4. `POST /api/v1/ai/clothing-analysis/{job_id}/apply` applies the reviewed result to the wardrobe.
+
+AI results are suggestions first. The user must approve them before a clothing item is created.
+
 ### 5. Mobile App Setup (Milestone 4)
 ```powershell
 cd mobile

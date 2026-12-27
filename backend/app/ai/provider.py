@@ -1,0 +1,14 @@
+"""Provider abstraction so workflows are not coupled to a model vendor."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Protocol
+
+from app.ai.schemas import ClothingAnalysis, EventAnalysis
+
+
+class AIProvider(Protocol):
+    async def analyze_clothing_image(self, image_path: Path) -> ClothingAnalysis: ...
+
+    async def parse_event_request(self, text: str) -> EventAnalysis: ...

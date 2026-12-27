@@ -8,9 +8,12 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
+from app.ai.ollama_provider import OllamaProvider
 from app.core.config import Settings
 from app.core.storage import StorageConfig
 from app.database.session import session_generator
+from app.jobs.repository import AIJobRepository
+from app.jobs.service import AIJobService
 from app.repositories.clothing_repository import ClothingRepository
 from app.repositories.dashboard_repository import DashboardRepository
 from app.repositories.health_repository import HealthRepository
@@ -21,6 +24,7 @@ from app.services.dashboard_service import DashboardService
 from app.services.health_service import HealthService
 from app.services.image_service import ImageService
 from app.services.taxonomy_service import TaxonomyService
+from app.workflows.analyze_clothing import ClothingAnalysisWorkflow
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -84,4 +88,36 @@ def get_dashboard_service(
     return DashboardService(
         repository=DashboardRepository(db=db),
         api_v1_prefix=settings.api_v1_prefix,
+    )
+
+
+def get_ai_job_service(
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> AIJobService:
+    return AIJobService(repository=AIJobRepository(db), settings=settings)
+
+
+def get_clothing_analysis_workflow(
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    storage: Annotated[StorageConfig, Depends(get_storage_config)],
+) -> ClothingAnalysisWorkflow:
+    image_service = ImageService(
+        image_repo=ImageRepository(db=db),
+        clothing_repo=ClothingRepository(db=db),
+        storage=storage,
+        api_v1_prefix=settings.api_v1_prefix,
+    )
+    return ClothingAnalysisWorkflow(
+        provider=OllamaProvider(settings),
+        storage=storage,
+        taxonomy=TaxonomyRepository(db=db),
+        clothing=ClothingService(
+            clothing_repo=ClothingRepository(db=db),
+            taxonomy_repo=TaxonomyRepository(db=db),
+            image_service=image_service,
+            api_v1_prefix=settings.api_v1_prefix,
+        ),
+        images=image_service,
     )
