@@ -12,6 +12,7 @@ from app.repositories.taxonomy_repository import TaxonomyRepository
 from app.services.clothing_service import ClothingService
 from app.services.image_service import ImageService
 from app.workflows.analyze_clothing import ClothingAnalysisWorkflow
+from app.workflows.suggest_outfits import OutfitSuggestionWorkflow
 
 
 async def execute_job(
@@ -25,6 +26,16 @@ async def execute_job(
     job_repo: AIJobRepository,
     api_v1_prefix: str,
 ) -> None:
+    if job.job_type == "outfit_suggestion":
+        from app.ai.schemas import OutfitSuggestionRequest, OutfitSuggestionResult
+
+        request = OutfitSuggestionRequest.model_validate(job.input_data["request"])
+        suggestions = await OutfitSuggestionWorkflow(provider).run(
+            catalog=job.input_data["catalog"], request=request
+        )
+        result = OutfitSuggestionResult(request=request, suggestions=suggestions)
+        job_repo.succeed(job, result.model_dump(mode="json"))
+        return
     if job.job_type != "clothing_analysis":
         raise ValueError(f"Unsupported AI job type '{job.job_type}'.")
 

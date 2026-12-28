@@ -11,6 +11,7 @@ export type TabParamList = {
     | undefined;
   AddItem: undefined;
   Categories: undefined;
+  Suggestions: undefined;
   Settings: undefined;
 };
 

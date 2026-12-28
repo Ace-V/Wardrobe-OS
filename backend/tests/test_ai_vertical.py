@@ -9,16 +9,17 @@ from pathlib import Path
 
 import httpx
 import pytest
+from alembic.config import Config
 from sqlalchemy.orm import Session
 
 from alembic import command
-from alembic.config import Config
 from app.ai.errors import AIProviderError
 from app.ai.ollama_provider import OllamaProvider
-from app.ai.schemas import ClothingAnalysis
+from app.ai.schemas import ClothingAnalysis, OutfitSuggestionRequest, OutfitSuggestionResult
 from app.core.config import BACKEND_DIR, Settings
 from app.database.session import create_db_engine, create_session_factory
 from app.jobs.repository import AIJobRepository
+from app.workflows.suggest_outfits import OutfitSuggestionWorkflow
 
 
 @pytest.fixture()
@@ -184,3 +185,65 @@ def test_ollama_provider_reports_read_timeout_clearly(
     assert "ReadTimeout" in message
     assert "qwen3-vl:4b" in message
     assert "45s" in message
+
+
+def test_outfit_workflow_rejects_items_outside_catalog() -> None:
+    class FakeProvider:
+        async def suggest_outfits(self, *, catalog, request):
+            from app.ai.schemas import OutfitSuggestion
+
+            return [
+                OutfitSuggestion(
+                    title="Invalid outfit",
+                    item_ids=[catalog[0]["id"], "not-in-catalog"],
+                    rationale="test",
+                    confidence=0.5,
+                )
+            ]
+
+    with pytest.raises(ValueError, match="not in the catalog"):
+        asyncio.run(
+            OutfitSuggestionWorkflow(FakeProvider()).run(
+                catalog=[{"id": "shirt-1"}, {"id": "jeans-1"}],
+                request=OutfitSuggestionRequest(occasion="date"),
+            )
+        )
+
+
+def test_outfit_workflow_limits_suggestions_to_requested_count() -> None:
+    class FakeProvider:
+        async def suggest_outfits(self, *, catalog, request):
+            from app.ai.schemas import OutfitSuggestion
+
+            return [
+                OutfitSuggestion(
+                    title=f"Outfit {index}",
+                    item_ids=["shirt-1", "jeans-1"],
+                    rationale="Works together",
+                    confidence=0.8,
+                )
+                for index in range(4)
+            ]
+
+    result = asyncio.run(
+        OutfitSuggestionWorkflow(FakeProvider()).run(
+            catalog=[{"id": "shirt-1"}, {"id": "jeans-1"}],
+            request=OutfitSuggestionRequest(count=2),
+        )
+    )
+    assert len(result) == 2
+
+
+def test_outfit_suggestion_result_validates_complete_result() -> None:
+    result = OutfitSuggestionResult(
+        request=OutfitSuggestionRequest(occasion="work", count=1),
+        suggestions=[
+            {
+                "title": "Office casual",
+                "item_ids": ["shirt-1", "trousers-1"],
+                "rationale": "The pieces coordinate well.",
+                "confidence": 0.9,
+            }
+        ],
+    )
+    assert result.suggestions[0].item_ids == ["shirt-1", "trousers-1"]

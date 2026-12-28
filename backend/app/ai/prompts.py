@@ -29,3 +29,9 @@ CLOTHING_ANALYSIS_SCHEMA_HINT = """{
   "confidence": {"category": 0.0, "primary_color": 0.0},
   "warnings": []
 }"""
+
+OUTFIT_SUGGESTION_SYSTEM = """You are a wardrobe stylist. Build outfits only from the supplied
+wardrobe catalog. Never invent an item ID. Each outfit should be practical, explainable, and use
+compatible items. Return only valid JSON matching the requested schema. Prefer a complete outfit
+with a top, bottom or dress, and shoes when those categories are available. Respect the user's
+occasion, weather, style, and notes."""

@@ -210,3 +210,63 @@ export interface DashboardSummary {
   recently_updated: ClothingItemSummary[];
   availability_distribution: Record<AvailabilityStatus, number>;
 }
+
+export type AIJobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+
+export interface AIJob<T = Record<string, unknown>> {
+  id: string;
+  job_type: string;
+  status: AIJobStatus;
+  attempts: number;
+  error_message: string | null;
+  result: T | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface ClothingAnalysisResult {
+  name: string;
+  description: string | null;
+  category: string;
+  subcategory: string | null;
+  brand: string | null;
+  primary_color: string | null;
+  secondary_color: string | null;
+  pattern: string | null;
+  fabric: string | null;
+  fit: string | null;
+  gender: string | null;
+  formality_level: number | null;
+  warmth_level: number | null;
+  clothing_role: string | null;
+  layer_role: string | null;
+  style_tags: string[];
+  weather_tags: string[];
+  season_tags: string[];
+  occasion_tags: string[];
+  confidence: Record<string, number>;
+  warnings: string[];
+}
+
+export interface OutfitSuggestionRequest {
+  occasion?: string;
+  weather?: string;
+  style?: string;
+  notes?: string;
+  count?: number;
+}
+
+export interface OutfitSuggestion {
+  title: string;
+  item_ids: string[];
+  rationale: string;
+  occasion_fit: string | null;
+  weather_fit: string | null;
+  confidence: number;
+}
+
+export interface OutfitSuggestionResult {
+  request: Required<Pick<OutfitSuggestionRequest, "count">> &
+    Omit<OutfitSuggestionRequest, "count">;
+  suggestions: OutfitSuggestion[];
+}

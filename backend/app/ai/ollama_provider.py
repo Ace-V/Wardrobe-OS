@@ -10,8 +10,17 @@ from pathlib import Path
 import httpx
 
 from app.ai.errors import AIProviderError
-from app.ai.prompts import CLOTHING_ANALYSIS_SCHEMA_HINT, CLOTHING_ANALYSIS_SYSTEM
-from app.ai.schemas import ClothingAnalysis, EventAnalysis
+from app.ai.prompts import (
+    CLOTHING_ANALYSIS_SCHEMA_HINT,
+    CLOTHING_ANALYSIS_SYSTEM,
+    OUTFIT_SUGGESTION_SYSTEM,
+)
+from app.ai.schemas import (
+    ClothingAnalysis,
+    EventAnalysis,
+    OutfitSuggestion,
+    OutfitSuggestionRequest,
+)
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -187,4 +196,33 @@ class OllamaProvider:
             )
             raise AIProviderError(
                 f"Ollama result failed event schema validation ({type(exc).__name__}: {exc})"
+            ) from exc
+
+    async def suggest_outfits(
+        self,
+        *,
+        catalog: list[dict],
+        request: OutfitSuggestionRequest,
+    ) -> list[OutfitSuggestion]:
+        prompt = (
+            "Create outfit suggestions from this exact wardrobe catalog. "
+            "Return a JSON array where every item_ids value is copied exactly from the catalog.\n"
+            f"User request: {request.model_dump_json()}\n"
+            f"Wardrobe catalog: {json.dumps(catalog, ensure_ascii=True)}\n"
+            'JSON shape: [{"title":"...","item_ids":["..."],"rationale":"...",'
+            '"occasion_fit":"...","weather_fit":"...","confidence":0.0}]'
+        )
+        result = await self._chat(
+            model=self._text_model,
+            system=OUTFIT_SUGGESTION_SYSTEM,
+            prompt=prompt,
+        )
+        raw_suggestions = result.get("suggestions", result)
+        if not isinstance(raw_suggestions, list):
+            raise AIProviderError("Ollama outfit result must be a JSON array.")
+        try:
+            return [OutfitSuggestion.model_validate(item) for item in raw_suggestions]
+        except Exception as exc:
+            raise AIProviderError(
+                f"Ollama outfit result failed schema validation ({type(exc).__name__}: {exc})"
             ) from exc

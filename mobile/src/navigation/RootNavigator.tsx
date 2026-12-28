@@ -1,7 +1,7 @@
 import React from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { Grid2X2, Home, PlusCircle, Settings, Shirt } from "lucide-react-native";
+import { Grid2X2, Home, PlusCircle, Settings, Shirt, Sparkles } from "lucide-react-native";
 
 import { AddItemScreen } from "../screens/AddItemScreen";
 import { CategoriesScreen } from "../screens/CategoriesScreen";
@@ -10,6 +10,7 @@ import { EditItemScreen } from "../screens/EditItemScreen";
 import { HomeScreen } from "../screens/HomeScreen";
 import { ItemDetailScreen } from "../screens/ItemDetailScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
+import { SuggestionsScreen } from "../screens/SuggestionsScreen";
 import { WardrobeScreen } from "../screens/WardrobeScreen";
 import { colors } from "../theme/tokens";
 import type { RootStackParamList, TabParamList } from "../types/navigation";
@@ -71,6 +72,15 @@ function MainTabs() {
         options={{
           tabBarIcon: ({ color, size }) => (
             <Grid2X2 color={color} size={size - 2} strokeWidth={1.8} />
+          ),
+        }}
+      />
+      <Tab.Screen
+        name="Suggestions"
+        component={SuggestionsScreen}
+        options={{
+          tabBarIcon: ({ color, size }) => (
+            <Sparkles color={color} size={size - 2} strokeWidth={1.8} />
           ),
         }}
       />

@@ -41,6 +41,34 @@ class EventAnalysis(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class OutfitSuggestionRequest(BaseModel):
+    """User constraints for generating outfit suggestions."""
+
+    occasion: str | None = Field(default=None, max_length=100)
+    weather: str | None = Field(default=None, max_length=100)
+    style: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=500)
+    count: int = Field(default=3, ge=1, le=5)
+
+
+class OutfitSuggestion(BaseModel):
+    """One explainable outfit assembled from existing wardrobe item IDs."""
+
+    title: str = Field(min_length=1, max_length=160)
+    item_ids: list[str] = Field(min_length=2, max_length=8)
+    rationale: str = Field(min_length=1, max_length=600)
+    occasion_fit: str | None = Field(default=None, max_length=200)
+    weather_fit: str | None = Field(default=None, max_length=200)
+    confidence: float = Field(ge=0, le=1)
+
+
+class OutfitSuggestionResult(BaseModel):
+    """Validated result returned by the outfit suggestion workflow."""
+
+    request: OutfitSuggestionRequest
+    suggestions: list[OutfitSuggestion] = Field(min_length=1, max_length=5)
+
+
 class AIJobResponse(BaseModel):
     id: str
     job_type: str

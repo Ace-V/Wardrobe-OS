@@ -8,13 +8,20 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 
-from app.ai.schemas import AIJobResponse, ClothingAnalysis
-from app.api.deps import get_ai_job_service, get_clothing_analysis_workflow, get_storage_config
+from app.ai.schemas import AIJobResponse, ClothingAnalysis, OutfitSuggestionRequest
+from app.api.deps import (
+    get_ai_job_service,
+    get_clothing_analysis_workflow,
+    get_db,
+    get_storage_config,
+)
 from app.core.exceptions import BadRequestError, ConflictError, PayloadTooLargeError
 from app.core.storage import StorageConfig
 from app.jobs.service import AIJobService, job_to_dict
 from app.models.ai_job import AIJob
+from app.repositories.clothing_repository import ClothingRepository
 from app.workflows.analyze_clothing import ClothingAnalysisWorkflow
+from app.workflows.suggest_outfits import build_wardrobe_catalog
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 
@@ -71,6 +78,32 @@ async def create_clothing_analysis_job(
     except Exception:
         source_path.unlink(missing_ok=True)
         raise
+    return _response(job)
+
+
+@router.post(
+    "/outfit-suggestions",
+    response_model=AIJobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Queue AI outfit suggestions from the current wardrobe",
+)
+def create_outfit_suggestion_job(
+    payload: OutfitSuggestionRequest,
+    service: Annotated[AIJobService, Depends(get_ai_job_service)],
+    db: Annotated[object, Depends(get_db)],
+) -> AIJobResponse:
+    items, _ = ClothingRepository(db).list_items(
+        availability_status="AVAILABLE", page=1, page_size=500, sort_by="name", sort_order="asc"
+    )
+    catalog = build_wardrobe_catalog(items)
+    if len(catalog) < 2:
+        raise ConflictError(
+            "At least two available wardrobe items are required.", code="AI_WARDROBE_TOO_SMALL"
+        )
+    job = service.create(
+        job_type="outfit_suggestion",
+        input_data={"request": payload.model_dump(mode="json"), "catalog": catalog},
+    )
     return _response(job)
 
 

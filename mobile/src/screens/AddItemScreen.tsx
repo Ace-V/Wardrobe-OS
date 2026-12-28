@@ -1,14 +1,15 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Alert, ScrollView, Text, View } from "react-native";
+import { Alert, Image, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
-import { AlertCircle, CheckCircle2, RefreshCw } from "lucide-react-native";
+import { AlertCircle, CheckCircle2, RefreshCw, Sparkles } from "lucide-react-native";
 
 import { ApiClientError } from "../api/client";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { Input } from "../components/Input";
 import {
   ClothingForm,
   emptyClothingFormValues,
@@ -22,6 +23,8 @@ import type {
   Brand,
   Category,
   ClothingItemCreatePayload,
+  AIJob,
+  ClothingAnalysisResult,
   Occasion,
   Season,
 } from "../types/api";
@@ -56,6 +59,9 @@ export function AddItemScreen() {
   const [retryingPhotos, setRetryingPhotos] = useState<boolean>(false);
   const [savedItem, setSavedItem] = useState<SavedItemState | null>(null);
   const [uploadStatusText, setUploadStatusText] = useState<string | null>(null);
+  const [aiAnalysis, setAiAnalysis] = useState<ClothingAnalysisResult | null>(null);
+  const [aiJob, setAiJob] = useState<AIJob<ClothingAnalysisResult> | null>(null);
+  const [aiAnalyzing, setAiAnalyzing] = useState<boolean>(false);
 
   // Synchronous ref guard prevents rapid double-taps from sending duplicate POST /clothing requests.
   const isSubmittingRef = useRef<boolean>(false);
@@ -139,6 +145,70 @@ export function AddItemScreen() {
     setPhotos([]);
     setSavedItem(null);
     setUploadStatusText(null);
+    setAiAnalysis(null);
+    setAiJob(null);
+  };
+
+  const analyzePhotoWithAI = async () => {
+    const sourcePhoto = photos.find((photo) => photo.isPrimary) ?? photos[0];
+    if (!sourcePhoto) {
+      Alert.alert("Add a photo first", "Choose a clothing photo before using AI analysis.");
+      return;
+    }
+    if (!serverUrl) {
+      Alert.alert("Backend not configured", "Connect the backend in Settings first.");
+      return;
+    }
+
+    setAiAnalyzing(true);
+    setAiAnalysis(null);
+    try {
+      setUploadStatusText("Uploading photo for AI analysis...");
+      const queued = await apiClient.createClothingAnalysisJob(sourcePhoto);
+      setAiJob(queued);
+      setUploadStatusText("AI is categorizing your clothing...");
+      const completed = await apiClient.waitForAIJob<ClothingAnalysisResult>(
+        queued.id,
+        (job) => setAiJob(job)
+      );
+      if (completed.status !== "succeeded" || !completed.result) {
+        throw new Error(completed.error_message ?? "AI could not categorize this photo.");
+      }
+      setAiAnalysis(completed.result);
+      setUploadStatusText(null);
+    } catch (err) {
+      setUploadStatusText(null);
+      Alert.alert(
+        "AI analysis failed",
+        err instanceof ApiClientError ? err.message : String(err)
+      );
+    } finally {
+      setAiAnalyzing(false);
+    }
+  };
+
+  const applyAIAnalysis = async () => {
+    if (!aiJob || aiJob.status !== "succeeded") {
+      return;
+    }
+    setSubmitting(true);
+    setUploadStatusText("Adding AI-categorized item to your wardrobe...");
+    try {
+      const applied = await apiClient.applyClothingAnalysis(aiJob.id, aiAnalysis ?? {});
+      resetForm();
+      stackNav.navigate("ItemDetail", {
+        itemId: applied.item_id,
+        title: applied.item?.name ?? aiAnalysis?.name ?? "New item",
+      });
+    } catch (err) {
+      setUploadStatusText(null);
+      Alert.alert(
+        "Could not add item",
+        err instanceof ApiClientError ? err.message : String(err)
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleSubmit = async (payload: ClothingItemCreatePayload) => {
@@ -371,7 +441,162 @@ export function AddItemScreen() {
             submitLabel="Save to Wardrobe"
             submitting={submitting}
             onSubmit={(payload) => void handleSubmit(payload)}
-            headerSlot={<PhotoManager photos={photos} onChange={setPhotos} />}
+            headerSlot={
+              <View className="gap-3">
+                <PhotoManager
+                  photos={photos}
+                  onChange={(nextPhotos) => {
+                    setPhotos(nextPhotos);
+                    setAiAnalysis(null);
+                    setAiJob(null);
+                  }}
+                />
+                <Button
+                  label={aiAnalyzing ? "Analyzing photo..." : "Categorize with AI"}
+                  onPress={() => void analyzePhotoWithAI()}
+                  loading={aiAnalyzing}
+                  disabled={photos.length === 0 || submitting}
+                  fullWidth
+                  variant="secondary"
+                  icon={<Sparkles size={16} color={colors.ink} />}
+                />
+                {aiAnalysis ? (
+                  <Card className="gap-3 border-border-strong bg-accent-soft">
+                    <View className="flex-row items-center gap-3">
+                      {photos[0] ? (
+                        <Image
+                          source={{ uri: photos[0].uri }}
+                          className="h-20 w-16 rounded-control bg-[#F3F2EE]"
+                          resizeMode="cover"
+                        />
+                      ) : null}
+                      <View className="flex-1 gap-1">
+                        <Text className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                          AI suggestion
+                        </Text>
+                        <Text className="text-base font-semibold text-ink">
+                          {aiAnalysis.name}
+                        </Text>
+                        <Text className="text-xs text-ink-secondary">
+                          {aiAnalysis.category}
+                          {aiAnalysis.primary_color
+                            ? ` · ${aiAnalysis.primary_color}`
+                            : ""}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text className="text-xs leading-5 text-ink-secondary">
+                      Edit anything that was detected incorrectly, then add this item. Category and subcategory must match the configured wardrobe taxonomy.
+                    </Text>
+                    <View className="gap-3">
+                      <Input
+                        label="Name"
+                        value={aiAnalysis.name}
+                        onChangeText={(name) => setAiAnalysis({ ...aiAnalysis, name })}
+                        autoCapitalize="sentences"
+                      />
+                      <Input
+                        label="Category"
+                        value={aiAnalysis.category}
+                        onChangeText={(category) => setAiAnalysis({ ...aiAnalysis, category })}
+                        helperText="Use a category already configured in the wardrobe."
+                        autoCapitalize="sentences"
+                      />
+                      <Input
+                        label="Subcategory"
+                        value={aiAnalysis.subcategory ?? ""}
+                        onChangeText={(subcategory) =>
+                          setAiAnalysis({
+                            ...aiAnalysis,
+                            subcategory: subcategory.trim() ? subcategory : null,
+                          })
+                        }
+                        autoCapitalize="sentences"
+                      />
+                      <View className="flex-row gap-3">
+                        <View className="flex-1">
+                          <Input
+                            label="Primary color"
+                            value={aiAnalysis.primary_color ?? ""}
+                            onChangeText={(primary_color) =>
+                              setAiAnalysis({ ...aiAnalysis, primary_color: primary_color || null })
+                            }
+                          />
+                        </View>
+                        <View className="flex-1">
+                          <Input
+                            label="Secondary color"
+                            value={aiAnalysis.secondary_color ?? ""}
+                            onChangeText={(secondary_color) =>
+                              setAiAnalysis({
+                                ...aiAnalysis,
+                                secondary_color: secondary_color || null,
+                              })
+                            }
+                          />
+                        </View>
+                      </View>
+                      <View className="flex-row gap-3">
+                        <View className="flex-1">
+                          <Input
+                            label="Pattern"
+                            value={aiAnalysis.pattern ?? ""}
+                            onChangeText={(pattern) =>
+                              setAiAnalysis({ ...aiAnalysis, pattern: pattern || null })
+                            }
+                          />
+                        </View>
+                        <View className="flex-1">
+                          <Input
+                            label="Fabric"
+                            value={aiAnalysis.fabric ?? ""}
+                            onChangeText={(fabric) =>
+                              setAiAnalysis({ ...aiAnalysis, fabric: fabric || null })
+                            }
+                          />
+                        </View>
+                      </View>
+                      <Input
+                        label="Fit"
+                        value={aiAnalysis.fit ?? ""}
+                        onChangeText={(fit) => setAiAnalysis({ ...aiAnalysis, fit: fit || null })}
+                      />
+                      <Input
+                        label="Description"
+                        value={aiAnalysis.description ?? ""}
+                        onChangeText={(description) =>
+                          setAiAnalysis({ ...aiAnalysis, description: description || null })
+                        }
+                        multiline
+                        numberOfLines={3}
+                        textAlignVertical="top"
+                      />
+                      <Input
+                        label="Style tags"
+                        value={aiAnalysis.style_tags.join(", ")}
+                        onChangeText={(styleTags) =>
+                          setAiAnalysis({
+                            ...aiAnalysis,
+                            style_tags: styleTags
+                              .split(",")
+                              .map((tag) => tag.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                        helperText="Separate tags with commas."
+                      />
+                    </View>
+                    <Button
+                      label="Use AI result"
+                      onPress={() => void applyAIAnalysis()}
+                      loading={submitting}
+                      fullWidth
+                      icon={<CheckCircle2 size={16} color="#FFFFFF" />}
+                    />
+                  </Card>
+                ) : null}
+              </View>
+            }
           />
         )}
       </ScrollView>

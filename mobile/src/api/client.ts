@@ -16,6 +16,10 @@ import type {
   ClothingItemSummary,
   ClothingListQuery,
   DashboardSummary,
+  AIJob,
+  ClothingAnalysisResult,
+  OutfitSuggestionRequest,
+  OutfitSuggestionResult,
   HealthResponse,
   ImageType,
   Occasion,
@@ -462,6 +466,67 @@ export class WardrobeApiClient {
     await this.request<void>(`/clothing/${encodeURIComponent(itemId)}`, {
       method: "DELETE",
     });
+  }
+
+  // --- AI workflows ---
+
+  async createClothingAnalysisJob(asset: {
+    uri: string;
+    fileName?: string | null;
+    mimeType?: string | null;
+  }): Promise<AIJob<ClothingAnalysisResult>> {
+    const normalized = this.normalizeImageAsset(asset);
+    const formData = new FormData();
+    formData.append("file", normalized as unknown as Blob);
+    formData.append("original_filename", normalized.name);
+    return this.uploadMultipart<AIJob<ClothingAnalysisResult>>(
+      "POST",
+      "/ai/clothing-analysis",
+      formData,
+      30_000
+    );
+  }
+
+  async createOutfitSuggestionJob(
+    payload: OutfitSuggestionRequest
+  ): Promise<AIJob<OutfitSuggestionResult>> {
+    return this.request<AIJob<OutfitSuggestionResult>>("/ai/outfit-suggestions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getAIJob<T = Record<string, unknown>>(jobId: string): Promise<AIJob<T>> {
+    return this.request<AIJob<T>>(`/ai/jobs/${encodeURIComponent(jobId)}`);
+  }
+
+  async waitForAIJob<T = Record<string, unknown>>(
+    jobId: string,
+    onStatus?: (job: AIJob<T>) => void,
+    timeoutMs: number = 180_000
+  ): Promise<AIJob<T>> {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < timeoutMs) {
+      const job = await this.getAIJob<T>(jobId);
+      onStatus?.(job);
+      if (job.status === "succeeded" || job.status === "failed" || job.status === "cancelled") {
+        return job;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
+    throw new ApiClientError("AI processing took too long. Check the job again later.", {
+      code: "TIMEOUT",
+      isNetworkError: false,
+    });
+  }
+
+  async applyClothingAnalysis(
+    jobId: string,
+    overrides: Record<string, unknown> = {}
+  ): Promise<{ item_id: string; already_applied: boolean; item: ClothingItem }> {
+    const formData = new FormData();
+    formData.append("overrides_json", JSON.stringify(overrides));
+    return this.uploadMultipart("POST", `/ai/clothing-analysis/${encodeURIComponent(jobId)}/apply`, formData, 30_000);
   }
 
   // --- Images ---
