@@ -17,6 +17,11 @@ import {
 } from "../components/ClothingForm";
 import { PhotoManager, type DraftPhoto } from "../components/PhotoManager";
 import { ConnectionBanner } from "../components/StateViews";
+import {
+  TaxonomySelector,
+  matchTaxonomySuggestion,
+  parseTagList,
+} from "../components/TaxonomySelector";
 import { useServer } from "../context/ServerContext";
 import { colors } from "../theme/tokens";
 import type {
@@ -42,6 +47,19 @@ interface SavedItemState {
   failed: PendingUploadResult[];
 }
 
+interface AiReviewDraft {
+  name: string;
+  categoryId: string;
+  subcategoryId: string;
+  primaryColor: string;
+  secondaryColor: string;
+  pattern: string;
+  fabric: string;
+  fit: string;
+  description: string;
+  styleTagsText: string;
+}
+
 export function AddItemScreen() {
   const stackNav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const tabNav = useNavigation<BottomTabNavigationProp<TabParamList>>();
@@ -60,6 +78,7 @@ export function AddItemScreen() {
   const [savedItem, setSavedItem] = useState<SavedItemState | null>(null);
   const [uploadStatusText, setUploadStatusText] = useState<string | null>(null);
   const [aiAnalysis, setAiAnalysis] = useState<ClothingAnalysisResult | null>(null);
+  const [aiDraft, setAiDraft] = useState<AiReviewDraft | null>(null);
   const [aiJob, setAiJob] = useState<AIJob<ClothingAnalysisResult> | null>(null);
   const [aiAnalyzing, setAiAnalyzing] = useState<boolean>(false);
 
@@ -146,11 +165,14 @@ export function AddItemScreen() {
     setSavedItem(null);
     setUploadStatusText(null);
     setAiAnalysis(null);
+    setAiDraft(null);
     setAiJob(null);
   };
 
+  const primaryPhoto = photos.find((photo) => photo.isPrimary) ?? photos[0] ?? null;
+
   const analyzePhotoWithAI = async () => {
-    const sourcePhoto = photos.find((photo) => photo.isPrimary) ?? photos[0];
+    const sourcePhoto = primaryPhoto;
     if (!sourcePhoto) {
       Alert.alert("Add a photo first", "Choose a clothing photo before using AI analysis.");
       return;
@@ -162,6 +184,7 @@ export function AddItemScreen() {
 
     setAiAnalyzing(true);
     setAiAnalysis(null);
+    setAiDraft(null);
     try {
       setUploadStatusText("Uploading photo for AI analysis...");
       const queued = await apiClient.createClothingAnalysisJob(sourcePhoto);
@@ -174,7 +197,24 @@ export function AddItemScreen() {
       if (completed.status !== "succeeded" || !completed.result) {
         throw new Error(completed.error_message ?? "AI could not categorize this photo.");
       }
+      const matched = matchTaxonomySuggestion(
+        categories,
+        completed.result.category,
+        completed.result.subcategory
+      );
       setAiAnalysis(completed.result);
+      setAiDraft({
+        name: completed.result.name,
+        categoryId: matched.categoryId,
+        subcategoryId: matched.subcategoryId,
+        primaryColor: completed.result.primary_color ?? "",
+        secondaryColor: completed.result.secondary_color ?? "",
+        pattern: completed.result.pattern ?? "",
+        fabric: completed.result.fabric ?? "",
+        fit: completed.result.fit ?? "",
+        description: completed.result.description ?? "",
+        styleTagsText: completed.result.style_tags.join(", "),
+      });
       setUploadStatusText(null);
     } catch (err) {
       setUploadStatusText(null);
@@ -188,20 +228,43 @@ export function AddItemScreen() {
   };
 
   const applyAIAnalysis = async () => {
-    if (!aiJob || aiJob.status !== "succeeded") {
+    if (!aiJob || aiJob.status !== "succeeded" || !aiDraft) {
       return;
     }
+    const selectedCategory = categories.find((cat) => cat.id === aiDraft.categoryId);
+    if (!selectedCategory) {
+      Alert.alert(
+        "Select a category",
+        "Choose a configured wardrobe category before adding this item."
+      );
+      return;
+    }
+    const selectedSubcategory = selectedCategory.subcategories.find(
+      (sub) => sub.id === aiDraft.subcategoryId
+    );
+
     setSubmitting(true);
     setUploadStatusText("Adding AI-categorized item to your wardrobe...");
     try {
-      const overrides: Record<string, unknown> = aiAnalysis
-        ? { ...aiAnalysis, currency: defaultCurrency }
-        : { currency: defaultCurrency };
+      const overrides: Record<string, unknown> = {
+        ...(aiAnalysis ?? {}),
+        name: aiDraft.name.trim() || aiAnalysis?.name || "Clothing item",
+        category: selectedCategory.name,
+        subcategory: selectedSubcategory ? selectedSubcategory.name : null,
+        primary_color: aiDraft.primaryColor.trim() || null,
+        secondary_color: aiDraft.secondaryColor.trim() || null,
+        pattern: aiDraft.pattern.trim() || null,
+        fabric: aiDraft.fabric.trim() || null,
+        fit: aiDraft.fit.trim() || null,
+        description: aiDraft.description.trim() || null,
+        style_tags: parseTagList(aiDraft.styleTagsText),
+        currency: defaultCurrency,
+      };
       const applied = await apiClient.applyClothingAnalysis(aiJob.id, overrides);
       resetForm();
       stackNav.navigate("ItemDetail", {
         itemId: applied.item_id,
-        title: applied.item?.name ?? aiAnalysis?.name ?? "New item",
+        title: applied.item?.name ?? aiDraft.name.trim() ?? "New item",
       });
     } catch (err) {
       setUploadStatusText(null);
@@ -451,6 +514,7 @@ export function AddItemScreen() {
                   onChange={(nextPhotos) => {
                     setPhotos(nextPhotos);
                     setAiAnalysis(null);
+                    setAiDraft(null);
                     setAiJob(null);
                   }}
                 />
@@ -463,25 +527,26 @@ export function AddItemScreen() {
                   variant="secondary"
                   icon={<Sparkles size={16} color={colors.ink} />}
                 />
-                {aiAnalysis ? (
+                {aiAnalysis && aiDraft ? (
                   <Card className="gap-3 border-border-strong bg-accent-soft">
                     <View className="flex-row items-center gap-3">
-                      {photos[0] ? (
+                      {primaryPhoto ? (
                         <Image
-                          source={{ uri: photos[0].uri }}
+                          source={{ uri: primaryPhoto.uri }}
                           className="h-20 w-16 rounded-control bg-[#F3F2EE]"
                           resizeMode="cover"
                         />
                       ) : null}
                       <View className="flex-1 gap-1">
                         <Text className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-                          AI suggestion
+                          AI suggestion — review before saving
                         </Text>
                         <Text className="text-base font-semibold text-ink">
-                          {aiAnalysis.name}
+                          {aiDraft.name || aiAnalysis.name}
                         </Text>
                         <Text className="text-xs text-ink-secondary">
-                          {aiAnalysis.category}
+                          AI detected: {aiAnalysis.category}
+                          {aiAnalysis.subcategory ? ` › ${aiAnalysis.subcategory}` : ""}
                           {aiAnalysis.primary_color
                             ? ` · ${aiAnalysis.primary_color}`
                             : ""}
@@ -489,52 +554,42 @@ export function AddItemScreen() {
                       </View>
                     </View>
                     <Text className="text-xs leading-5 text-ink-secondary">
-                      Edit anything that was detected incorrectly, then add this item. Category and subcategory must match the configured wardrobe taxonomy.
+                      Confirm or adjust each field below. AI suggestions never overwrite your edits.
                     </Text>
                     <View className="gap-3">
                       <Input
                         label="Name"
-                        value={aiAnalysis.name}
-                        onChangeText={(name) => setAiAnalysis({ ...aiAnalysis, name })}
+                        value={aiDraft.name}
+                        onChangeText={(name) => setAiDraft({ ...aiDraft, name })}
                         autoCapitalize="sentences"
                       />
-                      <Input
-                        label="Category"
-                        value={aiAnalysis.category}
-                        onChangeText={(category) => setAiAnalysis({ ...aiAnalysis, category })}
-                        helperText="Use a category already configured in the wardrobe."
-                        autoCapitalize="sentences"
-                      />
-                      <Input
-                        label="Subcategory"
-                        value={aiAnalysis.subcategory ?? ""}
-                        onChangeText={(subcategory) =>
-                          setAiAnalysis({
-                            ...aiAnalysis,
-                            subcategory: subcategory.trim() ? subcategory : null,
-                          })
+                      <TaxonomySelector
+                        categories={categories}
+                        categoryId={aiDraft.categoryId}
+                        subcategoryId={aiDraft.subcategoryId}
+                        suggestedCategoryLabel={aiAnalysis.category}
+                        suggestedSubcategoryLabel={aiAnalysis.subcategory}
+                        searchable={categories.length > 6}
+                        onChange={({ categoryId, subcategoryId }) =>
+                          setAiDraft({ ...aiDraft, categoryId, subcategoryId })
                         }
-                        autoCapitalize="sentences"
                       />
                       <View className="flex-row gap-3">
                         <View className="flex-1">
                           <Input
                             label="Primary color"
-                            value={aiAnalysis.primary_color ?? ""}
-                            onChangeText={(primary_color) =>
-                              setAiAnalysis({ ...aiAnalysis, primary_color: primary_color || null })
+                            value={aiDraft.primaryColor}
+                            onChangeText={(primaryColor) =>
+                              setAiDraft({ ...aiDraft, primaryColor })
                             }
                           />
                         </View>
                         <View className="flex-1">
                           <Input
                             label="Secondary color"
-                            value={aiAnalysis.secondary_color ?? ""}
-                            onChangeText={(secondary_color) =>
-                              setAiAnalysis({
-                                ...aiAnalysis,
-                                secondary_color: secondary_color || null,
-                              })
+                            value={aiDraft.secondaryColor}
+                            onChangeText={(secondaryColor) =>
+                              setAiDraft({ ...aiDraft, secondaryColor })
                             }
                           />
                         </View>
@@ -543,32 +598,32 @@ export function AddItemScreen() {
                         <View className="flex-1">
                           <Input
                             label="Pattern"
-                            value={aiAnalysis.pattern ?? ""}
+                            value={aiDraft.pattern}
                             onChangeText={(pattern) =>
-                              setAiAnalysis({ ...aiAnalysis, pattern: pattern || null })
+                              setAiDraft({ ...aiDraft, pattern })
                             }
                           />
                         </View>
                         <View className="flex-1">
                           <Input
                             label="Fabric"
-                            value={aiAnalysis.fabric ?? ""}
+                            value={aiDraft.fabric}
                             onChangeText={(fabric) =>
-                              setAiAnalysis({ ...aiAnalysis, fabric: fabric || null })
+                              setAiDraft({ ...aiDraft, fabric })
                             }
                           />
                         </View>
                       </View>
                       <Input
                         label="Fit"
-                        value={aiAnalysis.fit ?? ""}
-                        onChangeText={(fit) => setAiAnalysis({ ...aiAnalysis, fit: fit || null })}
+                        value={aiDraft.fit}
+                        onChangeText={(fit) => setAiDraft({ ...aiDraft, fit })}
                       />
                       <Input
                         label="Description"
-                        value={aiAnalysis.description ?? ""}
+                        value={aiDraft.description}
                         onChangeText={(description) =>
-                          setAiAnalysis({ ...aiAnalysis, description: description || null })
+                          setAiDraft({ ...aiDraft, description })
                         }
                         multiline
                         numberOfLines={3}
@@ -576,17 +631,11 @@ export function AddItemScreen() {
                       />
                       <Input
                         label="Style tags"
-                        value={aiAnalysis.style_tags.join(", ")}
-                        onChangeText={(styleTags) =>
-                          setAiAnalysis({
-                            ...aiAnalysis,
-                            style_tags: styleTags
-                              .split(",")
-                              .map((tag) => tag.trim())
-                              .filter(Boolean),
-                          })
+                        value={aiDraft.styleTagsText}
+                        onChangeText={(styleTagsText) =>
+                          setAiDraft({ ...aiDraft, styleTagsText })
                         }
-                        helperText="Separate tags with commas."
+                        helperText="Separate tags with commas. Extra spaces and duplicates are cleaned on save."
                       />
                     </View>
                     <Button

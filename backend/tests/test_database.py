@@ -54,10 +54,14 @@ def db_session(tmp_path: Path) -> Session:
 
 def test_seed_database_is_idempotent_and_complete(db_session: Session) -> None:
     first = seed_database(db_session)
+    # Migration 9a4e2c7d8b already seeds Ethnic Wear (1 category + 8 subcategories).
     assert first.categories_created == 6
-    assert first.subcategories_created == 28
+    assert first.subcategories_created == 27
     assert first.seasons_created == 5
     assert first.occasions_created == 8
+
+    assert db_session.scalar(select(func.count()).select_from(Category)) == 7
+    assert db_session.scalar(select(func.count()).select_from(Subcategory)) == 35
 
     second = seed_database(db_session)
     assert second.categories_created == 0

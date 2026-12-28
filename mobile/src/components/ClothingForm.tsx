@@ -19,6 +19,7 @@ import type {
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { Input } from "./Input";
+import { TaxonomySelector } from "./TaxonomySelector";
 
 export interface ClothingFormValues {
   name: string;
@@ -197,8 +198,6 @@ export function ClothingForm({
     onSubmit(payload);
   };
 
-  const activeCategory = categories.find((c) => c.id === values.categoryId);
-
   return (
     <View className="gap-5">
       {headerSlot}
@@ -221,93 +220,23 @@ export function ClothingForm({
           numberOfLines={3}
         />
 
-        {/* Category */}
-        <View className="gap-2">
-          <Text className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-            Category *
-          </Text>
-          {categories.length === 0 ? (
-            <Text className="text-xs text-ink-muted">
-              Connect your backend in Settings to load categories.
-            </Text>
-          ) : (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerClassName="gap-2"
-            >
-              {categories.map((cat) => {
-                const active = values.categoryId === cat.id;
-                return (
-                  <TouchableOpacity
-                    key={cat.id}
-                    onPress={() => {
-                      onChange({ ...values, categoryId: cat.id, subcategoryId: "" });
-                      if (errors.categoryId) {
-                        setErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.categoryId;
-                          return copy;
-                        });
-                      }
-                    }}
-                    className={`rounded-pill border px-3.5 py-2 ${
-                      active ? "border-ink bg-ink" : "border-border-subtle bg-surface"
-                    }`}
-                  >
-                    <Text
-                      className={`text-xs font-semibold ${
-                        active ? "text-white" : "text-ink-secondary"
-                      }`}
-                    >
-                      {cat.name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
-          {errors.categoryId ? (
-            <Text className="text-xs text-status-discarded">{errors.categoryId}</Text>
-          ) : null}
-        </View>
-
-        {/* Subcategory */}
-        {activeCategory && activeCategory.subcategories.length > 0 ? (
-          <View className="gap-2">
-            <Text className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-              Subcategory
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerClassName="gap-2"
-            >
-              {activeCategory.subcategories.map((sub) => {
-                const active = values.subcategoryId === sub.id;
-                return (
-                  <TouchableOpacity
-                    key={sub.id}
-                    onPress={() => setField("subcategoryId", active ? "" : sub.id)}
-                    className={`rounded-pill border px-3.5 py-1.5 ${
-                      active
-                        ? "border-ink bg-accent-soft"
-                        : "border-border-subtle bg-surface"
-                    }`}
-                  >
-                    <Text
-                      className={`text-xs font-medium ${
-                        active ? "text-ink" : "text-ink-secondary"
-                      }`}
-                    >
-                      {sub.name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        ) : null}
+        <TaxonomySelector
+          categories={categories}
+          categoryId={values.categoryId}
+          subcategoryId={values.subcategoryId}
+          categoryError={errors.categoryId}
+          searchable={categories.length > 6}
+          onChange={({ categoryId, subcategoryId }) => {
+            onChange({ ...values, categoryId, subcategoryId });
+            if (errors.categoryId) {
+              setErrors((prev) => {
+                const copy = { ...prev };
+                delete copy.categoryId;
+                return copy;
+              });
+            }
+          }}
+        />
 
         {/* Brand picker + inline quick-add */}
         <View className="gap-2">

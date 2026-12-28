@@ -81,7 +81,7 @@ def test_categories_hierarchy_and_not_found(api_client: TestClient) -> None:
     res = api_client.get("/api/v1/categories")
     assert res.status_code == 200
     cats = res.json()
-    assert len(cats) == 6
+    assert len(cats) == 7
     tops = next(c for c in cats if c["slug"] == "tops")
     assert len(tops["subcategories"]) == 6
 
@@ -248,7 +248,7 @@ def test_clothing_crud_search_filter_sort_and_pagination(api_client: TestClient)
     # Dashboard summary
     summary = api_client.get("/api/v1/dashboard/summary").json()
     assert summary["total_items"] == 2
-    assert summary["total_categories"] == 6
+    assert summary["total_categories"] == 7
     assert summary["availability_distribution"]["AVAILABLE"] == 1
     assert summary["availability_distribution"]["IN_LAUNDRY"] == 1
     assert len(summary["recently_added"]) == 2

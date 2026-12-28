@@ -14,7 +14,9 @@ from app.ai.schemas import (
 
 
 class AIProvider(Protocol):
-    async def analyze_clothing_image(self, image_path: Path) -> ClothingAnalysis: ...
+    async def analyze_clothing_image(
+        self, image_path: Path, *, taxonomy: list[dict] | None = None
+    ) -> ClothingAnalysis: ...
 
     async def parse_event_request(self, text: str) -> EventAnalysis: ...
 

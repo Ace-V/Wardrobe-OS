@@ -28,7 +28,20 @@ INITIAL_CATEGORIES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Outerwear", ("Jackets", "Blazers", "Coats", "Overshirts")),
     ("Footwear", ("Sneakers", "Formal Shoes", "Boots", "Sandals", "Slippers")),
     ("Accessories", ("Watches", "Belts", "Sunglasses", "Caps", "Bags")),
-    ("Other", ("Ethnic Wear", "Sportswear", "Other")),
+    (
+        "Ethnic Wear",
+        (
+            "Kurtas",
+            "Nehru Jackets",
+            "Waistcoats",
+            "Sherwanis",
+            "Bandhgalas",
+            "Ethnic Jackets",
+            "Traditional Vests",
+            "Ethnic Sets",
+        ),
+    ),
+    ("Other", ("Sportswear", "Other")),
 )
 
 INITIAL_SEASONS: tuple[str, ...] = (
