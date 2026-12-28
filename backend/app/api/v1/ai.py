@@ -7,15 +7,26 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from sqlalchemy.orm import Session
 
-from app.ai.schemas import AIJobResponse, ClothingAnalysis, OutfitSuggestionRequest
+from app.ai.schemas import (
+    AIJobResponse,
+    ApplyClothingAnalysisResponse,
+    ClothingAnalysis,
+    OutfitSuggestionRequest,
+)
 from app.api.deps import (
     get_ai_job_service,
     get_clothing_analysis_workflow,
     get_db,
     get_storage_config,
 )
-from app.core.exceptions import BadRequestError, ConflictError, PayloadTooLargeError
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+    PayloadTooLargeError,
+)
 from app.core.storage import StorageConfig
 from app.jobs.service import AIJobService, job_to_dict
 from app.models.ai_job import AIJob
@@ -90,11 +101,9 @@ async def create_clothing_analysis_job(
 def create_outfit_suggestion_job(
     payload: OutfitSuggestionRequest,
     service: Annotated[AIJobService, Depends(get_ai_job_service)],
-    db: Annotated[object, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> AIJobResponse:
-    items, _ = ClothingRepository(db).list_items(
-        availability_status="AVAILABLE", page=1, page_size=500, sort_by="name", sort_order="asc"
-    )
+    items = ClothingRepository(db).list_all_available()
     catalog = build_wardrobe_catalog(items)
     if len(catalog) < 2:
         raise ConflictError(
@@ -125,7 +134,7 @@ def cancel_ai_job(
 
 @router.post(
     "/clothing-analysis/{job_id}/apply",
-    response_model=dict,
+    response_model=ApplyClothingAnalysisResponse,
     summary="Apply a reviewed clothing analysis to the wardrobe",
 )
 async def apply_clothing_analysis(
@@ -133,7 +142,7 @@ async def apply_clothing_analysis(
     service: Annotated[AIJobService, Depends(get_ai_job_service)],
     workflow: Annotated[ClothingAnalysisWorkflow, Depends(get_clothing_analysis_workflow)],
     overrides_json: Annotated[str | None, Form()] = None,
-) -> dict:
+) -> ApplyClothingAnalysisResponse:
     job = service.get_or_404(job_id)
     if job.job_type != "clothing_analysis":
         raise ConflictError("This job is not a clothing analysis job.", code="AI_JOB_TYPE_MISMATCH")
@@ -154,9 +163,23 @@ async def apply_clothing_analysis(
 
     existing_item_id = job.result_data.get("applied_item_id")
     if existing_item_id:
-        return {"item_id": existing_item_id, "already_applied": True}
+        existing_item = None
+        try:
+            loaded = workflow._clothing.get_item(str(existing_item_id))
+            existing_item = loaded.model_dump(mode="json")
+        except NotFoundError:
+            existing_item = None
+        return ApplyClothingAnalysisResponse(
+            item_id=str(existing_item_id),
+            already_applied=True,
+            item=existing_item,
+        )
 
     analysis = ClothingAnalysis.model_validate(job.result_data)
     item = await workflow.apply(job=job, analysis=analysis, overrides=overrides)
     service.mark_applied(job, item.id)
-    return {"item_id": item.id, "already_applied": False, "item": item.model_dump(mode="json")}
+    return ApplyClothingAnalysisResponse(
+        item_id=item.id,
+        already_applied=False,
+        item=item.model_dump(mode="json"),
+    )

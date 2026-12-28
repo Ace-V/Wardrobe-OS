@@ -9,17 +9,17 @@ from pathlib import Path
 
 import httpx
 import pytest
-from alembic.config import Config
 from sqlalchemy.orm import Session
 
 from alembic import command
+from alembic.config import Config
 from app.ai.errors import AIProviderError
 from app.ai.ollama_provider import OllamaProvider
 from app.ai.schemas import ClothingAnalysis, OutfitSuggestionRequest, OutfitSuggestionResult
 from app.core.config import BACKEND_DIR, Settings
 from app.database.session import create_db_engine, create_session_factory
 from app.jobs.repository import AIJobRepository
-from app.workflows.suggest_outfits import OutfitSuggestionWorkflow
+from app.workflows.suggest_outfits import OutfitSuggestionError, OutfitSuggestionWorkflow
 
 
 @pytest.fixture()
@@ -201,13 +201,17 @@ def test_outfit_workflow_rejects_items_outside_catalog() -> None:
                 )
             ]
 
-    with pytest.raises(ValueError, match="not in the catalog"):
+    with pytest.raises(OutfitSuggestionError, match="not in the catalog") as exc_info:
         asyncio.run(
             OutfitSuggestionWorkflow(FakeProvider()).run(
-                catalog=[{"id": "shirt-1"}, {"id": "jeans-1"}],
+                catalog=[
+                    {"id": "shirt-1", "category": "Tops"},
+                    {"id": "jeans-1", "category": "Bottoms"},
+                ],
                 request=OutfitSuggestionRequest(occasion="date"),
             )
         )
+    assert exc_info.value.code == "AI_INVALID_ITEM_ID"
 
 
 def test_outfit_workflow_limits_suggestions_to_requested_count() -> None:
@@ -227,7 +231,10 @@ def test_outfit_workflow_limits_suggestions_to_requested_count() -> None:
 
     result = asyncio.run(
         OutfitSuggestionWorkflow(FakeProvider()).run(
-            catalog=[{"id": "shirt-1"}, {"id": "jeans-1"}],
+            catalog=[
+                {"id": "shirt-1", "category": "Tops"},
+                {"id": "jeans-1", "category": "Bottoms"},
+            ],
             request=OutfitSuggestionRequest(count=2),
         )
     )

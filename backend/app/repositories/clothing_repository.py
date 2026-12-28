@@ -55,6 +55,16 @@ class ClothingRepository:
         self._db.delete(item)
         self._db.commit()
 
+    def list_all_available(self) -> list[ClothingItem]:
+        """Return all AVAILABLE clothing items without pagination truncation."""
+        stmt = (
+            select(ClothingItem)
+            .where(ClothingItem.availability_status == AvailabilityStatus.AVAILABLE)
+            .options(*_eager_options())
+            .order_by(asc(ClothingItem.name), desc(ClothingItem.id))
+        )
+        return list(self._db.scalars(stmt).unique().all())
+
     def list_items(
         self,
         *,

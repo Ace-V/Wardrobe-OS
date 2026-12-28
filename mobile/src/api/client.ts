@@ -17,6 +17,7 @@ import type {
   ClothingListQuery,
   DashboardSummary,
   AIJob,
+  ApplyClothingAnalysisResponse,
   ClothingAnalysisResult,
   OutfitSuggestionRequest,
   OutfitSuggestionResult,
@@ -523,10 +524,15 @@ export class WardrobeApiClient {
   async applyClothingAnalysis(
     jobId: string,
     overrides: Record<string, unknown> = {}
-  ): Promise<{ item_id: string; already_applied: boolean; item: ClothingItem }> {
+  ): Promise<ApplyClothingAnalysisResponse> {
     const formData = new FormData();
     formData.append("overrides_json", JSON.stringify(overrides));
-    return this.uploadMultipart("POST", `/ai/clothing-analysis/${encodeURIComponent(jobId)}/apply`, formData, 30_000);
+    return this.uploadMultipart<ApplyClothingAnalysisResponse>(
+      "POST",
+      `/ai/clothing-analysis/${encodeURIComponent(jobId)}/apply`,
+      formData,
+      30_000
+    );
   }
 
   // --- Images ---

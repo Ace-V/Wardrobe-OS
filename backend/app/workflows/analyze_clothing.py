@@ -102,6 +102,12 @@ class ClothingAnalysisWorkflow:
             "warnings": data.get("warnings", []),
             "ai_brand_text": data.get("brand"),
         }
+        raw_currency = data.get("currency")
+        currency = (
+            str(raw_currency).strip().upper()
+            if isinstance(raw_currency, str) and len(raw_currency.strip()) == 3
+            else "INR"
+        )
         return ClothingItemCreate(
             name=str(data["name"]),
             description=data.get("description"),
@@ -114,7 +120,7 @@ class ClothingAnalysisWorkflow:
             fabric=data.get("fabric"),
             fit=data.get("fit"),
             gender=data.get("gender"),
-            currency="INR",
+            currency=currency,
             ai_metadata=ai_metadata,
             season_ids=[season.id for season in seasons],
             occasion_ids=[occasion.id for occasion in occasions],

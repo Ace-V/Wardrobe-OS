@@ -194,7 +194,10 @@ export function AddItemScreen() {
     setSubmitting(true);
     setUploadStatusText("Adding AI-categorized item to your wardrobe...");
     try {
-      const applied = await apiClient.applyClothingAnalysis(aiJob.id, aiAnalysis ?? {});
+      const overrides: Record<string, unknown> = aiAnalysis
+        ? { ...aiAnalysis, currency: defaultCurrency }
+        : { currency: defaultCurrency };
+      const applied = await apiClient.applyClothingAnalysis(aiJob.id, overrides);
       resetForm();
       stackNav.navigate("ItemDetail", {
         itemId: applied.item_id,

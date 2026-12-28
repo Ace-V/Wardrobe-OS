@@ -77,9 +77,15 @@ def _format_httpx_error(exc: Exception, *, model: str, timeout: int) -> str:
     if isinstance(exc, httpx.TimeoutException):
         return f"{exc_name}: Ollama request to model '{model}' timed out ({timeout}s)."
     if isinstance(exc, httpx.HTTPStatusError):
-        return (
-            f"{exc_name}: Ollama returned HTTP {exc.response.status_code} for model '{model}'."
-        )
+        status = exc.response.status_code
+        if status == 404:
+            return (
+                f"{exc_name}: Ollama returned HTTP 404 for model '{model}'. "
+                "The model may not be installed locally; run 'ollama list' to check "
+                "installed models or update WARDROBEOS_OLLAMA_TEXT_MODEL / "
+                "WARDROBEOS_OLLAMA_VISION_MODEL."
+            )
+        return f"{exc_name}: Ollama returned HTTP {status} for model '{model}'."
     detail = str(exc).strip()
     if detail:
         return f"{exc_name}: {detail}"
@@ -206,20 +212,24 @@ class OllamaProvider:
     ) -> list[OutfitSuggestion]:
         prompt = (
             "Create outfit suggestions from this exact wardrobe catalog. "
-            "Return a JSON array where every item_ids value is copied exactly from the catalog.\n"
+            "Return ONLY a JSON object with a top-level 'suggestions' array where every "
+            "item_ids value is copied exactly from the catalog and never duplicated within "
+            "an outfit.\n"
             f"User request: {request.model_dump_json()}\n"
             f"Wardrobe catalog: {json.dumps(catalog, ensure_ascii=True)}\n"
-            'JSON shape: [{"title":"...","item_ids":["..."],"rationale":"...",'
-            '"occasion_fit":"...","weather_fit":"...","confidence":0.0}]'
+            'JSON shape: {"suggestions": [{"title":"...","item_ids":["..."],"rationale":"...",'
+            '"occasion_fit":"...","weather_fit":"...","confidence":0.0}]}'
         )
         result = await self._chat(
             model=self._text_model,
             system=OUTFIT_SUGGESTION_SYSTEM,
             prompt=prompt,
         )
-        raw_suggestions = result.get("suggestions", result)
+        raw_suggestions = result.get("suggestions")
         if not isinstance(raw_suggestions, list):
-            raise AIProviderError("Ollama outfit result must be a JSON array.")
+            raise AIProviderError(
+                "Ollama outfit result must be a JSON object with a 'suggestions' array."
+            )
         try:
             return [OutfitSuggestion.model_validate(item) for item in raw_suggestions]
         except Exception as exc:

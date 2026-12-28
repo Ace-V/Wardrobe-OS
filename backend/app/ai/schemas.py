@@ -78,3 +78,11 @@ class AIJobResponse(BaseModel):
     result: dict | None = None
     created_at: str
     completed_at: str | None = None
+
+
+class ApplyClothingAnalysisResponse(BaseModel):
+    """Consistent response contract for applying a clothing analysis job."""
+
+    item_id: str
+    already_applied: bool
+    item: dict | None = None

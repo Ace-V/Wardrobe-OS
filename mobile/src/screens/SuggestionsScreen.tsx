@@ -14,7 +14,7 @@ import { WardrobeImage } from "../components/WardrobeImage";
 import { useServer } from "../context/ServerContext";
 import { colors } from "../theme/tokens";
 import type {
-  ClothingItemSummary,
+  ClothingItem,
   OutfitSuggestion,
   OutfitSuggestionResult,
 } from "../types/api";
@@ -29,12 +29,15 @@ export function SuggestionsScreen() {
   const [weather, setWeather] = useState("");
   const [style, setStyle] = useState("");
   const [result, setResult] = useState<OutfitSuggestionResult | null>(null);
-  const [items, setItems] = useState<ClothingItemSummary[]>([]);
+  const [items, setItems] = useState<ClothingItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const findItem = (itemId: string) => items.find((item) => item.id === itemId);
+
+  const getPrimaryImage = (item: ClothingItem) =>
+    item.images.find((img) => img.is_primary) ?? item.images[0] ?? null;
 
   const generateSuggestions = async () => {
     if (!serverUrl) {
@@ -44,16 +47,8 @@ export function SuggestionsScreen() {
     setLoading(true);
     setError(null);
     setResult(null);
+    setItems([]);
     try {
-      setStatusText("Reading your available wardrobe...");
-      const wardrobe = await apiClient.listClothing({
-        availability_status: "AVAILABLE",
-        page: 1,
-        page_size: 500,
-        sort_by: "name",
-        sort_order: "asc",
-      });
-      setItems(wardrobe.items);
       setStatusText("AI is building outfit combinations...");
       const job = await apiClient.createOutfitSuggestionJob({
         occasion: occasion.trim() || undefined,
@@ -72,6 +67,19 @@ export function SuggestionsScreen() {
       if (completed.status !== "succeeded" || !completed.result) {
         throw new Error(completed.error_message ?? "Could not generate outfit suggestions.");
       }
+
+      const uniqueIds = Array.from(
+        new Set(completed.result.suggestions.flatMap((suggestion) => suggestion.item_ids))
+      );
+      setStatusText("Loading suggested item photos...");
+      const fetched = await Promise.allSettled(
+        uniqueIds.map((id) => apiClient.getClothingItem(id))
+      );
+      const resolvedItems = fetched
+        .filter((entry): entry is PromiseFulfilledResult<ClothingItem> => entry.status === "fulfilled")
+        .map((entry) => entry.value);
+
+      setItems(resolvedItems);
       setResult(completed.result);
       setStatusText(null);
     } catch (err) {
@@ -102,6 +110,7 @@ export function SuggestionsScreen() {
         {suggestion.item_ids.map((itemId) => {
           const item = findItem(itemId);
           if (!item) return null;
+          const primaryImage = getPrimaryImage(item);
           return (
             <TouchableOpacity
               key={item.id}
@@ -110,10 +119,10 @@ export function SuggestionsScreen() {
             >
               <View className="h-36 bg-[#F3F2EE]">
                 <WardrobeImage
-                  imageId={item.primary_image?.id}
+                  imageId={primaryImage?.id}
                   serverUrl={serverUrl}
-                  mediaPath={item.primary_image?.thumbnail_url}
-                  version={item.primary_image?.uploaded_at}
+                  mediaPath={primaryImage?.thumbnail_url}
+                  version={primaryImage?.uploaded_at}
                   resizeMode="cover"
                   fallbackIconSize={24}
                 />

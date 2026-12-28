@@ -270,3 +270,9 @@ export interface OutfitSuggestionResult {
     Omit<OutfitSuggestionRequest, "count">;
   suggestions: OutfitSuggestion[];
 }
+
+export interface ApplyClothingAnalysisResponse {
+  item_id: string;
+  already_applied: boolean;
+  item: ClothingItem | null;
+}
