@@ -6,19 +6,24 @@ from collections.abc import Generator
 from typing import Annotated
 
 from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.ai.ollama_provider import OllamaProvider
 from app.core.config import Settings
+from app.core.exceptions import UnauthorizedError
 from app.core.storage import StorageConfig
 from app.database.session import session_generator
 from app.jobs.repository import AIJobRepository
 from app.jobs.service import AIJobService
+from app.models.user import User
+from app.repositories.auth_repository import AuthRepository
 from app.repositories.clothing_repository import ClothingRepository
 from app.repositories.dashboard_repository import DashboardRepository
 from app.repositories.health_repository import HealthRepository
 from app.repositories.image_repository import ImageRepository
 from app.repositories.taxonomy_repository import TaxonomyRepository
+from app.services.auth_service import AuthService
 from app.services.clothing_service import ClothingService
 from app.services.dashboard_service import DashboardService
 from app.services.health_service import HealthService
@@ -40,6 +45,36 @@ def get_storage_config(request: Request) -> StorageConfig:
 def get_db(request: Request) -> Generator[Session, None, None]:
     """Provide a request-scoped SQLAlchemy session."""
     yield from session_generator(request.app.state.session_factory)
+
+
+def get_auth_service(
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> AuthService:
+    return AuthService(AuthRepository(db), settings)
+
+
+def get_current_user(
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    db: Annotated[Session, Depends(get_db)],
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(HTTPBearer(auto_error=False)),
+    ],
+) -> User | None:
+    if credentials is None:
+        if settings.auth_required:
+            raise UnauthorizedError()
+        return None
+    user = AuthService(AuthRepository(db), settings).resolve_token(credentials.credentials)
+    if user is None:
+        raise UnauthorizedError("The access token is invalid or expired.", code="INVALID_TOKEN")
+    return user
+
+
+def get_owner_key(user: Annotated[User | None, Depends(get_current_user)]) -> str | None:
+    """Return an account scope, or None for the unscoped local development profile."""
+    return user.id if user is not None else None
 
 
 def get_health_service(

@@ -19,6 +19,7 @@ from app.api.deps import (
     get_ai_job_service,
     get_clothing_analysis_workflow,
     get_db,
+    get_owner_key,
     get_storage_config,
 )
 from app.core.exceptions import (
@@ -52,6 +53,7 @@ async def create_clothing_analysis_job(
     storage: Annotated[StorageConfig, Depends(get_storage_config)],
     file: Annotated[UploadFile, File(description="JPEG, PNG, or WebP clothing photo")],
     original_filename: Annotated[str | None, Form()] = None,
+    owner_key: Annotated[str | None, Depends(get_owner_key)] = None,
 ) -> AIJobResponse:
     allowed = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
     if file.content_type and file.content_type.lower() not in allowed:
@@ -85,6 +87,7 @@ async def create_clothing_analysis_job(
                 "original_filename": original_filename or file.filename or "wardrobe-photo.jpg",
                 "content_type": file.content_type or "image/jpeg",
             },
+            owner_key=owner_key,
         )
     except Exception:
         source_path.unlink(missing_ok=True)
@@ -102,6 +105,7 @@ def create_outfit_suggestion_job(
     payload: OutfitSuggestionRequest,
     service: Annotated[AIJobService, Depends(get_ai_job_service)],
     db: Annotated[Session, Depends(get_db)],
+    owner_key: Annotated[str | None, Depends(get_owner_key)],
 ) -> AIJobResponse:
     items = ClothingRepository(db).list_all_available()
     catalog = build_wardrobe_catalog(items)
@@ -112,6 +116,7 @@ def create_outfit_suggestion_job(
     job = service.create(
         job_type="outfit_suggestion",
         input_data={"request": payload.model_dump(mode="json"), "catalog": catalog},
+        owner_key=owner_key,
     )
     return _response(job)
 
@@ -120,16 +125,18 @@ def create_outfit_suggestion_job(
 def get_ai_job(
     job_id: str,
     service: Annotated[AIJobService, Depends(get_ai_job_service)],
+    owner_key: Annotated[str | None, Depends(get_owner_key)],
 ) -> AIJobResponse:
-    return _response(service.get_or_404(job_id))
+    return _response(service.get_or_404(job_id, owner_key=owner_key))
 
 
 @router.post("/jobs/{job_id}/cancel", response_model=AIJobResponse, summary="Cancel an AI job")
 def cancel_ai_job(
     job_id: str,
     service: Annotated[AIJobService, Depends(get_ai_job_service)],
+    owner_key: Annotated[str | None, Depends(get_owner_key)],
 ) -> AIJobResponse:
-    return _response(service.cancel(job_id))
+    return _response(service.cancel(job_id, owner_key=owner_key))
 
 
 @router.post(
@@ -142,8 +149,9 @@ async def apply_clothing_analysis(
     service: Annotated[AIJobService, Depends(get_ai_job_service)],
     workflow: Annotated[ClothingAnalysisWorkflow, Depends(get_clothing_analysis_workflow)],
     overrides_json: Annotated[str | None, Form()] = None,
+    owner_key: Annotated[str | None, Depends(get_owner_key)] = None,
 ) -> ApplyClothingAnalysisResponse:
-    job = service.get_or_404(job_id)
+    job = service.get_or_404(job_id, owner_key=owner_key)
     if job.job_type != "clothing_analysis":
         raise ConflictError("This job is not a clothing analysis job.", code="AI_JOB_TYPE_MISMATCH")
     if job.status != "succeeded" or not job.result_data:

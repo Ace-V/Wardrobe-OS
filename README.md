@@ -64,6 +64,7 @@ backend/       FastAPI application, models, services, jobs, migrations, and test
 mobile/        React Native / Expo application
 data/          Local development database and media (ignored runtime data)
 PRODUCT_ROADMAP.md
+PHASE_2.md
 ARCHITECTURE.md
 API_DESIGN.md
 DATABASE_DESIGN.md

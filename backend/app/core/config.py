@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     thumb_max_size: int = Field(default=320, ge=64, le=1024)
     medium_max_size: int = Field(default=1024, ge=256, le=4096)
 
+    # Phase 2 account/session controls. Disabled keeps local development friction-free.
+    auth_required: bool = False
+    auth_session_ttl_hours: int = Field(default=720, ge=1, le=8760)
+    free_ai_jobs_per_day: int = Field(default=20, ge=1, le=10000)
+
     # Local AI provider and durable worker settings
     ai_enabled: bool = True
     ai_provider: Literal["ollama", "disabled"] = "ollama"

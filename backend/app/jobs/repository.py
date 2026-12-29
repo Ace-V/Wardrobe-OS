@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.models.ai_job import AIJob
@@ -15,10 +15,18 @@ class AIJobRepository:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def create(self, *, job_type: str, input_data: dict, max_attempts: int) -> AIJob:
+    def create(
+        self,
+        *,
+        job_type: str,
+        input_data: dict,
+        max_attempts: int,
+        owner_key: str | None = None,
+    ) -> AIJob:
         job = AIJob(
             id=generate_uuid(),
             job_type=job_type,
+            owner_key=owner_key,
             status="queued",
             input_data=input_data,
             attempts=0,
@@ -30,8 +38,17 @@ class AIJobRepository:
         self._db.refresh(job)
         return job
 
-    def get(self, job_id: str) -> AIJob | None:
-        return self._db.get(AIJob, job_id)
+    def get(self, job_id: str, *, owner_key: str | None = None) -> AIJob | None:
+        stmt = select(AIJob).where(AIJob.id == job_id)
+        if owner_key is not None:
+            stmt = stmt.where(AIJob.owner_key == owner_key)
+        return self._db.scalar(stmt)
+
+    def count_created_since(self, *, owner_key: str, since) -> int:
+        stmt = select(func.count(AIJob.id)).where(
+            AIJob.owner_key == owner_key, AIJob.created_at >= since
+        )
+        return int(self._db.scalar(stmt) or 0)
 
     def claim_next(self) -> AIJob | None:
         """Claim one ready job. The conditional update prevents double-claiming."""

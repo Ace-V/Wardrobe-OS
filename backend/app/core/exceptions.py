@@ -51,6 +51,18 @@ class BadRequestError(AppError):
         super().__init__(message, code=code, status_code=400)
 
 
+class UnauthorizedError(AppError):
+    def __init__(
+        self, message: str = "Authentication is required.", code: str = "UNAUTHORIZED"
+    ) -> None:
+        super().__init__(message, code=code, status_code=401)
+
+
+class RateLimitError(AppError):
+    def __init__(self, message: str, code: str = "RATE_LIMITED") -> None:
+        super().__init__(message, code=code, status_code=429)
+
+
 class DatabaseUnavailableError(AppError):
     def __init__(self, message: str = "Database is currently unavailable.") -> None:
         super().__init__(message, code="DATABASE_UNAVAILABLE", status_code=503)

@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     ai,
+    auth,
     brands,
     categories,
     clothing,
@@ -19,6 +20,7 @@ from app.api.v1 import (
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(health.router)
+api_v1_router.include_router(auth.router)
 api_v1_router.include_router(clothing.router)
 api_v1_router.include_router(categories.router)
 api_v1_router.include_router(brands.router)
