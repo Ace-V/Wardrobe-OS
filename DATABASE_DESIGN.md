@@ -13,7 +13,8 @@
 - **No binary photos in SQLite:** `clothing_images.file_path` stores only a relative path under `WARDROBEOS_MEDIA_DIR` (e.g., `originals/2026/12/<id>.jpg`).
 - **UUID primary keys (`TEXT(36)`):** Lowercase UUIDv4 strings across all entities.
 - **UTC timestamps:** Stored via SQLAlchemy `DateTime(timezone=True)`.
-- **Future AI readiness (no AI implemented):** Nullable JSON `ai_metadata` columns on `clothing_items` and `clothing_images` accommodate optional future AI-generated metadata without requiring structural migrations.
+- **AI metadata:** Nullable JSON `ai_metadata` columns retain model confidence, style tags,
+  clothing roles, warnings, and provider metadata without requiring structural migrations.
 - **Strict referential integrity:** Applied on every SQLite connection in `app/database/session.py`:
   - `PRAGMA foreign_keys = ON`
   - `PRAGMA journal_mode = WAL`

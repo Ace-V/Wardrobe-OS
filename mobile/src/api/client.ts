@@ -21,6 +21,8 @@ import type {
   ClothingAnalysisResult,
   OutfitSuggestionRequest,
   OutfitSuggestionResult,
+  OutfitFeedback,
+  SavedOutfit,
   HealthResponse,
   ImageType,
   Occasion,
@@ -495,6 +497,27 @@ export class WardrobeApiClient {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  }
+
+  async saveOutfit(outfit: OutfitSuggestion & { occasion?: string | null }): Promise<SavedOutfit> {
+    return this.request<SavedOutfit>("/outfits", {
+      method: "POST",
+      body: JSON.stringify(outfit),
+    });
+  }
+
+  async listSavedOutfits(): Promise<SavedOutfit[]> {
+    return this.request<SavedOutfit[]>("/outfits");
+  }
+
+  async submitOutfitFeedback(
+    outfitId: string,
+    payload: { rating: number; note?: string; signals?: Record<string, boolean> }
+  ): Promise<OutfitFeedback> {
+    return this.request<OutfitFeedback>(
+      `/outfits/${encodeURIComponent(outfitId)}/feedback`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
   }
 
   async getAIJob<T = Record<string, unknown>>(jobId: string): Promise<AIJob<T>> {

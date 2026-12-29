@@ -271,6 +271,24 @@ export interface OutfitSuggestionResult {
   suggestions: OutfitSuggestion[];
 }
 
+export interface SavedOutfit extends OutfitSuggestion {
+  id: string;
+  occasion: string | null;
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OutfitFeedback {
+  id: string;
+  outfit_id: string;
+  rating: number;
+  note: string | null;
+  signals: Record<string, boolean> | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ApplyClothingAnalysisResponse {
   item_id: string;
   already_applied: boolean;

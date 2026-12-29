@@ -3,7 +3,7 @@ import { ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { Sparkles } from "lucide-react-native";
+import { Check, Heart, Sparkles } from "lucide-react-native";
 
 import { ApiClientError } from "../api/client";
 import { Button } from "../components/Button";
@@ -33,6 +33,8 @@ export function SuggestionsScreen() {
   const [loading, setLoading] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savedOutfits, setSavedOutfits] = useState<Record<string, string>>({});
+  const [feedbackOutfits, setFeedbackOutfits] = useState<Record<string, number>>({});
 
   const findItem = (itemId: string) => items.find((item) => item.id === itemId);
 
@@ -139,8 +141,61 @@ export function SuggestionsScreen() {
       {suggestion.occasion_fit ? (
         <Text className="text-xs text-ink-muted">{suggestion.occasion_fit}</Text>
       ) : null}
+      <View className="flex-row gap-3">
+        <View className="flex-1">
+          <Button
+            label={savedOutfits[`${suggestion.title}-${index}`] ? "Saved" : "Save outfit"}
+            variant="secondary"
+            fullWidth
+            icon={<Check size={15} color={colors.ink} />}
+            disabled={Boolean(savedOutfits[`${suggestion.title}-${index}`])}
+            onPress={() => void saveSuggestion(suggestion, index)}
+          />
+        </View>
+        <View className="flex-1">
+          <Button
+            label={feedbackOutfits[`${suggestion.title}-${index}`] ? "Liked" : "Like it"}
+            variant="outline"
+            fullWidth
+            icon={<Heart size={15} color={colors.ink} />}
+            onPress={() => void likeSuggestion(suggestion, index)}
+          />
+        </View>
+      </View>
     </Card>
   );
+
+  const suggestionKey = (suggestion: OutfitSuggestion, index: number) =>
+    `${suggestion.title}-${index}`;
+
+  const saveSuggestion = async (suggestion: OutfitSuggestion, index: number) => {
+    try {
+      const saved = await apiClient.saveOutfit({
+        ...suggestion,
+        occasion: occasion.trim() || null,
+      });
+      setSavedOutfits((current) => ({ ...current, [suggestionKey(suggestion, index)]: saved.id }));
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : String(err));
+    }
+  };
+
+  const likeSuggestion = async (suggestion: OutfitSuggestion, index: number) => {
+    const key = suggestionKey(suggestion, index);
+    const savedId = savedOutfits[key];
+    try {
+      const outfitId = savedId ?? (
+        await apiClient.saveOutfit({ ...suggestion, occasion: occasion.trim() || null })
+      ).id;
+      if (!savedId) {
+        setSavedOutfits((current) => ({ ...current, [key]: outfitId }));
+      }
+      await apiClient.submitOutfitFeedback(outfitId, { rating: 5, signals: { liked: true } });
+      setFeedbackOutfits((current) => ({ ...current, [key]: 5 }));
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : String(err));
+    }
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-canvas" edges={["top"]}>

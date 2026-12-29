@@ -87,7 +87,11 @@ def test_migration_preserves_existing_items_and_legacy_subcategory_on_db_copy(
     pre = sqlite3.connect(copy_path)
     pre_items = pre.execute("SELECT count(*) FROM clothing_items").fetchone()[0]
     pre_images = pre.execute("SELECT count(*) FROM clothing_images").fetchone()[0]
-    pre_tops_id = pre.execute("SELECT id FROM categories WHERE slug='tops'").fetchone()[0]
+    pre_tops_row = pre.execute("SELECT id FROM categories WHERE slug='tops'").fetchone()
+    if pre_tops_row is None:
+        pre.close()
+        pytest.skip("Local wardrobe.db does not contain the seeded taxonomy")
+    pre_tops_id = pre_tops_row[0]
     pre.close()
 
     db_url = f"sqlite:///{copy_path.as_posix()}"

@@ -80,6 +80,34 @@ def _seed_items(
     return ids
 
 
+def test_saved_outfit_can_be_created_and_rated(tmp_path: Path) -> None:
+    client, _ = _make_app(tmp_path)
+    payload = {
+        "title": "Wedding look",
+        "item_ids": ["item-top", "item-bottom"],
+        "rationale": "The colors and formality work together.",
+        "occasion_fit": "Appropriate for a wedding.",
+        "weather_fit": None,
+        "occasion": "wedding",
+        "confidence": 0.88,
+    }
+    saved = client.post("/api/v1/outfits", json=payload)
+    assert saved.status_code == 201
+    outfit = saved.json()
+    assert outfit["title"] == "Wedding look"
+
+    listed = client.get("/api/v1/outfits")
+    assert listed.status_code == 200
+    assert listed.json()[0]["id"] == outfit["id"]
+
+    feedback = client.post(
+        f"/api/v1/outfits/{outfit['id']}/feedback",
+        json={"rating": 5, "signals": {"liked": True}},
+    )
+    assert feedback.status_code == 201
+    assert feedback.json()["rating"] == 5
+
+
 # --- Task 1: Pagination & catalog eligibility ---
 
 

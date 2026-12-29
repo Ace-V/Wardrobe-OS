@@ -149,7 +149,7 @@ WardrobeOS/
 ├── ARCHITECTURE.md
 ├── DATABASE_DESIGN.md
 ├── API_DESIGN.md
-├── DEVELOPMENT_ROADMAP.md
+├── PRODUCT_ROADMAP.md
 ├── .gitignore
 ├── docs/
 │   └── adr/                          # Architecture Decision Records
